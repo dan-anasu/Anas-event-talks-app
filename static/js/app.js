@@ -4,6 +4,7 @@ document.addEventListener('DOMContentLoaded', () => {
     // DOM Elements
     const refreshBtn = document.getElementById('refreshBtn');
     const refreshIcon = document.getElementById('refreshIcon');
+    const exportCsvBtn = document.getElementById('exportCsvBtn');
     const cacheText = document.getElementById('cacheText');
     const searchInput = document.getElementById('searchInput');
     const searchClearBtn = document.getElementById('searchClearBtn');
@@ -45,6 +46,58 @@ document.addEventListener('DOMContentLoaded', () => {
     // Event Listeners
     refreshBtn.addEventListener('click', () => {
         fetchReleaseNotes(true);
+    });
+
+    exportCsvBtn.addEventListener('click', () => {
+        const targetUpdates = getFilteredUpdates();
+        if (targetUpdates.length === 0) {
+            showToast('No updates to export.', 'error');
+            return;
+        }
+        
+        // CSV Headers: ID, Date, Category, Title, Link, Text Content
+        const headers = ['ID', 'Date', 'Category', 'Title', 'Link', 'Content'];
+        
+        const rows = targetUpdates.map(update => [
+            update.id,
+            update.date,
+            update.category,
+            extractTitle(update),
+            update.link,
+            update.text_content
+        ]);
+        
+        // Escape helper for CSV cells
+        const escapeCsv = (val) => {
+            if (val === null || val === undefined) return '';
+            let stringVal = String(val);
+            stringVal = stringVal.replace(/"/g, '""');
+            if (stringVal.includes(',') || stringVal.includes('\n') || stringVal.includes('"') || stringVal.includes('\r')) {
+                return `"${stringVal}"`;
+            }
+            return stringVal;
+        };
+        
+        const csvContent = [
+            headers.map(escapeCsv).join(','),
+            ...rows.map(row => row.map(escapeCsv).join(','))
+        ].join('\n');
+        
+        // Create Blob and trigger download
+        const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.setAttribute('href', url);
+        
+        // Format filename: bigquery_updates_YYYY-MM-DD.csv
+        const dateStr = new Date().toISOString().split('T')[0];
+        link.setAttribute('download', `bigquery_updates_${dateStr}.csv`);
+        link.style.visibility = 'hidden';
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        
+        showToast(`Successfully exported ${targetUpdates.length} updates to CSV!`, 'success');
     });
 
     searchInput.addEventListener('input', (e) => {
@@ -108,50 +161,7 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     });
 
-    // API Call: Fetch Release Notes
-    function fetchReleaseNotes(forceRefresh = false) {
-        setLoadingState(true);
-        const url = `/api/release-notes${forceRefresh ? '?refresh=true' : ''}`;
-        
-        fetch(url)
-            .parseJson() // Custom helper or default fetch flow
-            .then(res => {
-                if (res.error) {
-                    throw new Error(res.error);
-                }
-                
-                allUpdates = res.updates || [];
-                
-                // Format Status Text
-                const cachedTime = new Date(res.cached_at * 1000);
-                const timeString = cachedTime.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-                cacheText.textContent = `Sync: ${timeString}`;
-                
-                // If it was manual refresh
-                if (forceRefresh) {
-                    showToast('Release notes synchronized successfully.', 'success');
-                }
-                
-                renderCards();
-            })
-            .catch(err => {
-                console.error(err);
-                showToast(`Failed to sync: ${err.message}`, 'error');
-                document.querySelector('.status-dot').className = 'status-dot error';
-                cacheText.textContent = 'Sync Failed';
-                
-                // If we failed but have empty list, show empty state
-                if (allUpdates.length === 0) {
-                    renderEmptyState('Failed to fetch updates. Please verify your connection.');
-                }
-            })
-            .finally(() => {
-                setLoadingState(false);
-            });
-    }
-
-    // Prototype helper since we used .parseJson above
-    // Let's implement this fetch flow properly
+    // API Call: Fetch Release Notes (Asynchronously)
     async function fetchReleaseNotes(forceRefresh = false) {
         setLoadingState(true);
         const url = `/api/release-notes${forceRefresh ? '?refresh=true' : ''}`;
@@ -179,6 +189,13 @@ document.addEventListener('DOMContentLoaded', () => {
             // Reselect if the current selected item still exists
             if (selectedUpdateId && !allUpdates.some(u => u.id === selectedUpdateId)) {
                 deselectUpdate();
+            }
+
+            // Show export button if updates are loaded
+            if (allUpdates.length > 0) {
+                exportCsvBtn.style.display = 'inline-flex';
+            } else {
+                exportCsvBtn.style.display = 'none';
             }
             
             renderCards();
@@ -287,6 +304,13 @@ document.addEventListener('DOMContentLoaded', () => {
                     <p>${previewText}</p>
                 </div>
                 <div class="card-actions-row">
+                    <button class="action-trigger" data-action="copy" title="Copy to Clipboard">
+                        <svg class="icon-stroke" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <rect x="9" y="9" width="13" height="13" rx="2" ry="2"/>
+                            <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>
+                        </svg>
+                        <span>Copy</span>
+                    </button>
                     <button class="action-trigger" data-action="tweet">
                         <svg viewBox="0 0 24 24">
                             <path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z"/>
@@ -296,10 +320,29 @@ document.addEventListener('DOMContentLoaded', () => {
                 </div>
             `;
 
+            // Bind Copy Button
+            const copyBtn = card.querySelector('[data-action="copy"]');
+            copyBtn.addEventListener('click', (e) => {
+                e.stopPropagation(); // Avoid selecting the card
+                const textToCopy = `BigQuery ${update.category} - ${update.date}\nTitle: ${extractTitle(update)}\n\n${update.text_content}\n\nLink: ${update.link}`;
+                navigator.clipboard.writeText(textToCopy).then(() => {
+                    showToast('Copied update to clipboard!', 'success');
+                    const btnSpan = copyBtn.querySelector('span');
+                    const origText = btnSpan.textContent;
+                    btnSpan.textContent = 'Copied!';
+                    setTimeout(() => {
+                        btnSpan.textContent = origText;
+                    }, 2000);
+                }).catch(err => {
+                    console.error(err);
+                    showToast('Failed to copy text.', 'error');
+                });
+            });
+
             // Card Click Event (Whole card selection)
             card.addEventListener('click', (e) => {
-                // If they clicked a link inside the card, don't trigger select
-                if (e.target.tagName === 'A') return;
+                // If they clicked a link inside the card, or the copy button, don't trigger select
+                if (e.target.tagName === 'A' || copyBtn.contains(e.target)) return;
                 selectUpdate(update);
             });
 
@@ -520,5 +563,31 @@ document.addEventListener('DOMContentLoaded', () => {
                 toast.remove();
             }, 300);
         }, 4000);
+    }
+
+    // Helper: Retrieve currently active filtered release notes
+    function getFilteredUpdates() {
+        return allUpdates.filter(update => {
+            let catMatch = false;
+            const itemCat = update.category.toLowerCase();
+            
+            if (currentFilter === 'all') {
+                catMatch = true;
+            } else if (currentFilter === 'other') {
+                const knownCats = ['feature', 'announcement', 'deprecation', 'issue', 'resolved'];
+                catMatch = !knownCats.some(c => itemCat.includes(c));
+            } else {
+                catMatch = itemCat.includes(currentFilter);
+            }
+            
+            let searchMatch = true;
+            if (searchQuery) {
+                searchMatch = update.date.toLowerCase().includes(searchQuery) ||
+                              update.category.toLowerCase().includes(searchQuery) ||
+                              update.text_content.toLowerCase().includes(searchQuery);
+            }
+            
+            return catMatch && searchMatch;
+        });
     }
 });

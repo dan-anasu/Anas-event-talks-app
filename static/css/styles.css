@@ -260,31 +260,42 @@ body {
     outline: none;
 }
 
-.btn-refresh {
+.btn-refresh, .btn-export {
     background: linear-gradient(135deg, rgba(56, 189, 248, 0.1) 0%, rgba(167, 139, 250, 0.1) 100%);
     color: var(--text-primary);
     border: 1px solid var(--border-color);
 }
 
-.btn-refresh:hover {
+.btn-refresh:hover, .btn-export:hover {
     background: linear-gradient(135deg, rgba(56, 189, 248, 0.2) 0%, rgba(167, 139, 250, 0.2) 100%);
     border-color: var(--border-hover-color);
     box-shadow: 0 0 15px var(--accent-purple-glow);
     transform: translateY(-1px);
 }
 
-.btn-refresh:active {
+.btn-refresh:active, .btn-export:active {
     transform: translateY(1px);
 }
 
-.icon-refresh {
+.icon-refresh, .icon-export {
     width: 16px;
     height: 16px;
+}
+
+.icon-refresh {
     transition: transform 0.5s ease;
 }
 
 .btn-refresh.loading .icon-refresh {
     animation: spin 1s infinite linear;
+}
+
+.icon-stroke {
+    fill: none !important;
+    stroke: currentColor;
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
 }
 
 /* Dashboard Grid */
@@ -602,6 +613,7 @@ body {
     display: flex;
     justify-content: flex-end;
     align-items: center;
+    gap: 16px;
     margin-top: 8px;
     border-top: 1px solid rgba(255, 255, 255, 0.03);
     padding-top: 12px;
