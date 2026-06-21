@@ -5,6 +5,9 @@ document.addEventListener('DOMContentLoaded', () => {
     const refreshBtn = document.getElementById('refreshBtn');
     const refreshIcon = document.getElementById('refreshIcon');
     const exportCsvBtn = document.getElementById('exportCsvBtn');
+    const themeToggleBtn = document.getElementById('themeToggleBtn');
+    const sunIcon = themeToggleBtn.querySelector('.icon-sun');
+    const moonIcon = themeToggleBtn.querySelector('.icon-moon');
     const cacheText = document.getElementById('cacheText');
     const searchInput = document.getElementById('searchInput');
     const searchClearBtn = document.getElementById('searchClearBtn');
@@ -39,6 +42,37 @@ document.addEventListener('DOMContentLoaded', () => {
     let selectedUpdateId = null;
     let currentFilter = 'all';
     let searchQuery = '';
+
+    // Theme Toggle Logic
+    themeToggleBtn.addEventListener('click', () => {
+        const isLightTheme = document.body.classList.toggle('light-theme');
+        document.body.classList.toggle('dark-theme', !isLightTheme);
+        
+        // Toggle icon visibility
+        if (isLightTheme) {
+            sunIcon.style.display = 'none';
+            moonIcon.style.display = 'block';
+            localStorage.setItem('theme', 'light');
+        } else {
+            sunIcon.style.display = 'block';
+            moonIcon.style.display = 'none';
+            localStorage.setItem('theme', 'dark');
+        }
+    });
+
+    // Restore saved theme on load
+    const savedTheme = localStorage.getItem('theme');
+    if (savedTheme === 'light') {
+        document.body.classList.add('light-theme');
+        document.body.classList.remove('dark-theme');
+        sunIcon.style.display = 'none';
+        moonIcon.style.display = 'block';
+    } else {
+        document.body.classList.add('dark-theme');
+        document.body.classList.remove('light-theme');
+        sunIcon.style.display = 'block';
+        moonIcon.style.display = 'none';
+    }
 
     // Init App
     fetchReleaseNotes(false);
