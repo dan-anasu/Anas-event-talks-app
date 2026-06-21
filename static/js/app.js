@@ -140,6 +140,16 @@ document.addEventListener('DOMContentLoaded', () => {
         renderCards();
     });
 
+    searchInput.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') {
+            searchInput.value = '';
+            searchQuery = '';
+            searchClearBtn.style.display = 'none';
+            searchInput.blur();
+            renderCards();
+        }
+    });
+
     searchClearBtn.addEventListener('click', () => {
         searchInput.value = '';
         searchQuery = '';
@@ -196,8 +206,8 @@ document.addEventListener('DOMContentLoaded', () => {
     });
 
     // API Call: Fetch Release Notes (Asynchronously)
-    async function fetchReleaseNotes(forceRefresh = false) {
-        setLoadingState(true);
+    async function fetchReleaseNotes(forceRefresh = false, isQuiet = false) {
+        if (!isQuiet) setLoadingState(true);
         const url = `/api/release-notes${forceRefresh ? '?refresh=true' : ''}`;
         
         try {
@@ -208,7 +218,10 @@ document.addEventListener('DOMContentLoaded', () => {
             }
             
             const res = await response.json();
-            allUpdates = res.updates || [];
+            const newUpdates = res.updates || [];
+            
+            const changed = JSON.stringify(newUpdates) !== JSON.stringify(allUpdates);
+            allUpdates = newUpdates;
             
             // Format Status Text
             const cachedTime = new Date(res.cached_at * 1000);
@@ -232,10 +245,14 @@ document.addEventListener('DOMContentLoaded', () => {
                 exportCsvBtn.style.display = 'none';
             }
             
-            renderCards();
+            if (changed || !isQuiet) {
+                renderCards();
+            }
         } catch (err) {
             console.error(err);
-            showToast(`Sync Failed: ${err.message}`, 'error');
+            if (!isQuiet) {
+                showToast(`Sync Failed: ${err.message}`, 'error');
+            }
             document.querySelector('.status-dot').className = 'status-dot error';
             cacheText.textContent = 'Sync Failed';
             
@@ -243,7 +260,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 renderEmptyState('Failed to fetch updates. Please verify your connection.');
             }
         } finally {
-            setLoadingState(false);
+            if (!isQuiet) setLoadingState(false);
         }
     }
 
@@ -317,6 +334,9 @@ document.addEventListener('DOMContentLoaded', () => {
             const card = document.createElement('div');
             card.className = `release-card ${selectedUpdateId === update.id ? 'selected' : ''}`;
             card.dataset.id = update.id;
+            card.setAttribute('tabindex', '0');
+            card.setAttribute('role', 'button');
+            card.setAttribute('aria-label', `Release update from ${update.date}: ${update.category}`);
             
             // Category badge class
             const badgeClass = getBadgeClass(update.category);
@@ -380,6 +400,14 @@ document.addEventListener('DOMContentLoaded', () => {
                 selectUpdate(update);
             });
 
+            // Keydown listener for keyboard accessibility
+            card.addEventListener('keydown', (e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    selectUpdate(update);
+                }
+            });
+
             cardsList.appendChild(card);
         });
     }
@@ -403,6 +431,37 @@ document.addEventListener('DOMContentLoaded', () => {
         previewDate.textContent = update.date;
         previewTitle.textContent = extractTitle(update);
         previewBody.innerHTML = update.html_content;
+        
+        // Inject Copy Code buttons for code blocks
+        previewBody.querySelectorAll('pre').forEach(pre => {
+            pre.style.position = 'relative';
+            const copyCodeBtn = document.createElement('button');
+            copyCodeBtn.className = 'copy-code-btn';
+            copyCodeBtn.innerHTML = `
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <rect x="9" y="9" width="13" height="13" rx="2" ry="2"/>
+                    <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>
+                </svg>
+            `;
+            copyCodeBtn.title = 'Copy code block';
+            
+            copyCodeBtn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                const codeText = pre.innerText || pre.textContent;
+                navigator.clipboard.writeText(codeText.trim()).then(() => {
+                    showToast('Code block copied!', 'success');
+                    copyCodeBtn.classList.add('copied');
+                    setTimeout(() => {
+                        copyCodeBtn.classList.remove('copied');
+                    }, 2000);
+                }).catch(err => {
+                    console.error(err);
+                    showToast('Failed to copy code.', 'error');
+                });
+            });
+            pre.appendChild(copyCodeBtn);
+        });
+
         previewLink.href = update.link;
 
         // Generate Tweet Draft
@@ -551,8 +610,24 @@ document.addEventListener('DOMContentLoaded', () => {
                 </svg>
                 <h3>No Updates Found</h3>
                 <p>${message}</p>
+                <button class="btn-link" id="resetFiltersBtn" style="margin-top:16px; background:none; border:none; color:var(--accent-blue); font-weight:600; cursor:pointer; text-decoration:underline;">Reset Search & Filters</button>
             </div>
         `;
+        
+        const resetBtn = document.getElementById('resetFiltersBtn');
+        if (resetBtn) {
+            resetBtn.addEventListener('click', () => {
+                searchInput.value = '';
+                searchQuery = '';
+                searchClearBtn.style.display = 'none';
+                currentFilter = 'all';
+                document.querySelectorAll('.filter-tab').forEach(tab => {
+                    tab.classList.remove('active');
+                    if (tab.dataset.category === 'all') tab.classList.add('active');
+                });
+                renderCards();
+            });
+        }
     }
 
     // Show Toast Notification
@@ -624,4 +699,9 @@ document.addEventListener('DOMContentLoaded', () => {
             return catMatch && searchMatch;
         });
     }
+
+    // Quiet background sync every 5 minutes
+    setInterval(() => {
+        fetchReleaseNotes(false, true);
+    }, 300000);
 });
